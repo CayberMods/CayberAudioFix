@@ -1,36 +1,40 @@
+<div align="center"> 
+   
+   **English** | [Bahasa Indonesia](TROUBLESHOOTING.id.md) 
+</div>
 # Troubleshooting — CayberAudioFix
 
-## Sebelum mulai
+## Before starting
 
-Jalankan:
+Run:
 
 ```bash
 ./diagnose.sh
 ```
 
-Perhatikan:
+Note:
 
-- apakah sound card `chtrt5650` terdeteksi;
-- nilai `dsp_driver` (harus `2` setelah fix);
-- apakah `snd_soc_sst_cht_bsw_rt5645` ada di `lsmod`;
-- sink default di PipeWire.
+- whether the `chtrt5650` sound card is detected;
+- the `dsp_driver` value (must be `2` after the fix);
+- whether `snd_soc_sst_cht_bsw_rt5645` is in `lsmod`;
+- the default sink in PipeWire.
 
-## Tidak ada suara setelah reboot
+## No sound after reboot
 
-1. Cek card:
+1. Check the card:
 
    ```bash
    cat /proc/asound/cards
    aplay -l
    ```
 
-2. Cek mixer tidak mute:
+2. Check that the mixer is not muted:
 
    ```bash
    alsamixer -c 1
    ```
 
-3. Cek PipeWire:
+3. Check PipeWire:
 
    ```bash
    systemctl --user status pipewire wireplumber pipewire-pulse
@@ -38,123 +42,123 @@ Perhatikan:
    pactl list short sinks
    ```
 
-4. Coba restart audio user:
+4. Try restarting user audio:
 
    ```bash
    systemctl --user restart pipewire wireplumber pipewire-pulse
    ```
 
-5. Kalau tetap diam, revert dulu:
+5. If it remains silent, revert first:
 
    ```bash
    sudo ./uninstall.sh
    sudo reboot
    ```
 
-## Audio masih hang
+## Audio still hangs
 
-1. Pastikan fix benar-benar aktif:
+1. Make sure the fix is actually active:
 
    ```bash
-   cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver   # harus 2
+   cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver   # must be 2
    lsmod | grep snd_soc_sst_cht_bsw_rt5645
    ```
 
-2. Cek apakah masih ada SOF yang mengambil alih:
+2. Check if SOF is still taking over:
 
    ```bash
    lsmod | grep sof
    journalctl -k -b | grep -iE 'sof|sst|rt5645|hw_ptr'
    ```
 
-3. Cek override lain:
+3. Check for other overrides:
 
    ```bash
    grep -Rns 'dsp_driver' /etc/modprobe.d/
    ```
 
-   Kalau ada file lain yang menulis `dsp_driver=3`, hapus atau samakan.
+   If another file writes `dsp_driver=3`, remove it or match it.
 
-4. Pastikan sudah reboot (bukan hanya restart PipeWire).
+4. Make sure you have rebooted (not just restarted PipeWire).
 
-5. Kalau masih hang, coba power-save:
+5. If it still hangs, try power-save:
 
    ```bash
    sudo ./install.sh --with-power-save
    sudo reboot
    ```
 
-## HDMI tidak ada suara
+## No HDMI sound
 
-1. Cek apakah HDMI terdeteksi:
+1. Check if HDMI is detected:
 
    ```bash
    aplay -l
    pactl list short sinks
    ```
 
-2. Coba pasang HDMI jack retask:
+2. Try installing the HDMI jack retask:
 
    ```bash
    sudo ./install.sh --with-hdmi
    sudo reboot
    ```
 
-3. Kalau sebelumnya sudah punya patch `snd-hda-intel` lain, installer akan
-   melewati HDMI retask. Cek:
+3. If you previously had another `snd-hda-intel` patch, the installer will
+   skip the HDMI retask. Check:
 
    ```bash
    grep -Rns 'snd-hda-intel.*patch' /etc/modprobe.d/
    ```
 
-4. Kalau HDMI justru rusak setelah retask, hapus file
-   `/etc/modprobe.d/cayber-hdmi-jack-retask.conf` dan reboot.
+4. If HDMI actually breaks after the retask, remove the file
+   `/etc/modprobe.d/cayber-hdmi-jack-retask.conf` and reboot.
 
-## Pop / kresek / audio telat
+## Pops / crackling / delayed audio
 
-Coba:
+Try:
 
 ```bash
 sudo ./install.sh --with-power-save
 sudo reboot
 ```
 
-Cek:
+Check:
 
 ```bash
-cat /sys/module/snd_hda_intel/parameters/power_save   # harus 0
+cat /sys/module/snd_hda_intel/parameters/power_save   # must be 0
 ```
 
-## Headphone tidak pindah otomatis
+## Headphones do not switch automatically
 
-Di setup ini, jack headphone umumnya ditangani oleh UCM/PipeWire secara
-otomatis. Cek:
+In this setup, the headphone jack is generally handled automatically by
+UCM/PipeWire. Check:
 
 ```bash
 wpctl status
 pactl list short sinks
 ```
 
-Kalau muncul sink terpisah, pilih manual:
+If a separate sink appears, select it manually:
 
 ```bash
 wpctl set-default <ID>
 ```
 
-Atau pakai `pavucontrol` → tab **Output Devices**.
+Or use `pavucontrol` → **Output Devices** tab.
 
-> Script lama `headphone-switch.sh` dengan node ID hardcoded (54/55) **tidak
-> disertakan** karena node ID PipeWire tidak stabil dan `/proc/asound/card1/codec#0`
-> tidak selalu ada di driver ASoC.
+> The old `headphone-switch.sh` script with hardcoded node IDs (54/55) **is not
+> included** because PipeWire node IDs are not stable and `/proc/asound/card1/codec#0`
+> does not always exist on ASoC drivers.
 
-## Ingin kembali ke SOF
+## Want to revert to SOF
 
 ```bash
 sudo ./uninstall.sh
 sudo reboot
 ```
 
-Atau edit manual:
+Or edit manually:
 
 ```bash
 sudo sed -i 's/dsp_driver=2/dsp_driver=3/' /etc/modprobe.d/cayber-audio-sst-fix.conf
@@ -163,10 +167,10 @@ sudo reboot
 
 ## Secure Boot
 
-Fix ini hanya parameter module dan file firmware patch untuk `snd-hda-intel`.
-Tidak memuat module kernel unsigned, jadi tidak perlu mematikan Secure Boot.
+This fix only consists of module parameters and a firmware patch file for `snd-hda-intel`.
+It does not load unsigned kernel modules, so there is no need to disable Secure Boot.
 
-## Perbedaan distro
+## Distro differences
 
 | Distro | Update initramfs |
 |---|---|
@@ -174,10 +178,10 @@ Tidak memuat module kernel unsigned, jadi tidak perlu mematikan Secure Boot.
 | Fedora / RHEL | `sudo dracut -f` |
 | Arch / Manjaro | `sudo mkinitcpio -P` |
 
-Untuk module audio, update initramfs sebenarnya tidak selalu wajib, tapi
-dianjurkan agar urutan module konsisten.
+For audio modules, updating initramfs is not strictly mandatory, but
+it is recommended so the module load order remains consistent.
 
-## Log yang berguna saat melapor
+## Useful logs when reporting
 
 ```bash
 ./diagnose.sh
@@ -186,4 +190,4 @@ pactl info > /tmp/pulse.log
 lsmod > /tmp/lsmod.log
 ```
 
-Sertakan juga model laptop, distro, dan kernel saat membuat issue.
+Also include your laptop model, distro, and kernel when creating an issue.
