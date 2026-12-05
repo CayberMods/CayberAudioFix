@@ -1,50 +1,54 @@
-# Teknis — CayberAudioFix
+<div align="center"> 
+  
+  **English** | [Bahasa Indonesia](TECHNICAL.id.md) </div>
 
-Dokumen ini menjelaskan kenapa fix-nya berupa satu baris `modprobe` dan apa
-yang sebenarnya terjadi di kernel.
+# Technical — CayberAudioFix
 
-## 1. Dua driver untuk audio Intel
+This document explains why the fix consists of a single `modprobe` line and what
+actually happens in the kernel.
 
-Di platform Intel Cherry Trail (BYT/CHT), ada dua jalur driver yang bisa
-menangani DSP audio:
+## 1. Two drivers for Intel audio
 
-| Driver | Module | Keterangan |
+On the Intel Cherry Trail (BYT/CHT) platform, there are two driver paths that can
+handle the audio DSP:
+
+| Driver | Module | Description |
 |---|---|---|
-| **SST legacy** | `snd_intel_sst_acpi`, `snd_soc_sst_cht_bsw_rt5645` | Driver lama, sederhana, stabil |
-| **SOF** | `snd_sof_acpi_intel_byt`, `snd_sof` | Driver modern, firmware DSP terpisah |
+| **Legacy SST** | `snd_intel_sst_acpi`, `snd_soc_sst_cht_bsw_rt5645` | Older, simple, stable driver |
+| **SOF** | `snd_sof_acpi_intel_byt`, `snd_sof` | Modern driver, separate DSP firmware |
 
-Kernel memilih salah satunya lewat parameter `dsp_driver` pada module
-`snd-intel-dspcfg`:
+The kernel selects one of them via the `dsp_driver` parameter on the
+`snd-intel-dspcfg` module:
 
-| Nilai | Arti |
+| Value | Meaning |
 |---|---|
-| `0` | auto (default kernel) |
-| `1` | paksa HDA |
-| `2` | paksa SST legacy |
-| `3` | paksa SOF |
-| `4` | paksa AVS |
+| `0` | auto (kernel default) |
+| `1` | force HDA |
+| `2` | force legacy SST |
+| `3` | force SOF |
+| `4` | force AVS |
 
-Cek nilai yang sedang dipakai:
+Check the currently active value:
 
 ```bash
 cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver
 ```
 
-## 2. Kenapa SOF bermasalah di BYT/CHT?
+## 2. Why does SOF have issues on BYT/CHT?
 
-SOF untuk BYT/CHT sudah **maintenance mode**. Rilis terakhirnya adalah
-SOF v2.2. Di sebagian device (termasuk Google Kefka dengan RT5645/RT5650),
-firmware DSP bisa hang saat playback. Gejala di kernel:
+SOF for BYT/CHT is in **maintenance mode**. Its final release is
+SOF v2.2. On some devices (including Google Kefka with RT5645/RT5650),
+the DSP firmware can hang during playback. Symptoms in the kernel:
 
-- `hw_ptr` ALSA membeku;
-- aplikasi tetap “playing” tapi tidak ada suara;
-- restart PipeWire kadang membantu sementara;
-- muncul lagi setelah beberapa menit.
+- ALSA `hw_ptr` freezes;
+- applications remain "playing" but there is no sound;
+- restarting PipeWire sometimes helps temporarily;
+- reoccurs after a few minutes.
 
-Karena SOF BYT/CHT tidak lagi aktif dikembangkan, solusi paling praktis
-adalah kembali ke driver SST legacy yang sudah terbukti stabil di hardware ini.
+Because SOF for BYT/CHT is no longer actively developed, the most practical solution
+is to revert to the legacy SST driver, which is proven to be stable on this hardware.
 
-## 3. Apa yang dilakukan fix ini?
+## 3. What does this fix do?
 
 File:
 
@@ -53,61 +57,61 @@ File:
 options snd-intel-dspcfg dsp_driver=2
 ```
 
-Saat boot, `modprobe` membaca file di `/etc/modprobe.d/` dan menerapkan
-parameter ke module `snd-intel-dspcfg`. Module itu lalu memilih SST legacy
-sebelum SOF sempat mengambil alih.
+At boot, `modprobe` reads files in `/etc/modprobe.d/` and applies the
+parameter to the `snd-intel-dspcfg` module. That module then selects legacy SST
+before SOF can take over.
 
-Tidak ada firmware yang diganti. Tidak ada kernel yang di-downgrade.
-Kalau ingin kembali, cukup hapus file atau ubah ke `dsp_driver=3`, lalu reboot.
+No firmware is replaced. No kernel is downgraded.
+To revert, simply delete the file or change it to `dsp_driver=3`, then reboot.
 
-## 4. Urutan pembacaan modprobe.d
+## 4. modprobe.d read order
 
-`modprobe` membaca file di `/etc/modprobe.d/` secara **alfabetis**.
-Kalau ada beberapa file yang mengatur parameter yang sama, nilai dari file
-yang dibaca **terakhir** yang menang.
+`modprobe` reads files in `/etc/modprobe.d/` **alphabetically**.
+If there are multiple files configuring the same parameter, the value from the file
+read **last** wins.
 
-Karena itu:
+Therefore:
 
-- File CayberAudioFix memakai prefix `cayber-`.
-- Kalau kamu punya file lain yang juga mengatur `dsp_driver`, pastikan nilainya
-  tidak bentrok.
-- Installer akan menampilkan peringatan kalau menemukan override lain.
+- CayberAudioFix files use the `cayber-` prefix.
+- If you have other files that also configure `dsp_driver`, make sure the values
+  do not conflict.
+- The installer will display a warning if it finds other overrides.
 
-Cek semua override:
+Check all overrides:
 
 ```bash
 grep -Rns 'dsp_driver' /etc/modprobe.d/
 ```
 
-## 5. Power save (opsional)
+## 5. Power save (optional)
 
-File `cayber-audio-power-save.conf` berisi:
+The `cayber-audio-power-save.conf` file contains:
 
 ```ini
 options snd_hda_intel power_save=0
 ```
 
-Ini mematikan power saving HDA. Di beberapa device, power saving bisa
-menyebabkan pop, klik, atau audio terlambat bangun. Untuk ASoC/CHT, efeknya
-tidak selalu besar, tapi aman dicoba kalau ada masalah pop/kresek.
+This disables HDA power saving. On some devices, power saving can
+cause pops, clicks, or delayed audio wake-up. For ASoC/CHT, the effect
+is not always significant, but it is safe to try if you have pop/crackling issues.
 
-Cek nilai aktif:
+Check the active value:
 
 ```bash
 cat /sys/module/snd_hda_intel/parameters/power_save
 ```
 
-## 6. HDMI jack retask (opsional)
+## 6. HDMI jack retask (optional)
 
-File `cayber-hdmi-jack-retask.conf` memakai parameter `patch=` pada
+The `cayber-hdmi-jack-retask.conf` file uses the `patch=` parameter on
 `snd-hda-intel`:
 
 ```ini
 options snd-hda-intel patch=cayber-hdmi-jack-retask.fw,cayber-hdmi-jack-retask.fw,cayber-hdmi-jack-retask.fw,cayber-hdmi-jack-retask.fw
 ```
 
-Firmware `cayber-hdmi-jack-retask.fw` berisi patch pin config untuk codec
-Intel HDMI `0x80862883`:
+The `cayber-hdmi-jack-retask.fw` firmware contains a pin config patch for the
+Intel HDMI codec `0x80862883`:
 
 ```ini
 [codec]
@@ -119,33 +123,33 @@ Intel HDMI `0x80862883`:
 0x07 0x18560070
 ```
 
-Tujuannya agar pin HDMI/DP dikenali dengan benar oleh driver HDA Intel.
-Ini **tidak diperlukan** kalau HDMI audio sudah normal, dan bisa konflik
-dengan patch `snd-hda-intel` lain. Karena itu installer melewatinya kalau
-sudah ada patch lain.
+The goal is for HDMI/DP pins to be properly recognized by the Intel HDA driver.
+This is **not required** if HDMI audio is already working normally, and may conflict
+with other `snd-hda-intel` patches. Therefore, the installer skips it if
+another patch already exists.
 
-## 7. Verifikasi setelah reboot
+## 7. Verification after reboot
 
 ```bash
-# 1. Parameter driver
+# 1. Driver parameter
 cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver
 # output: 2
 
-# 2. Module legacy
+# 2. Legacy module
 lsmod | grep snd_soc_sst_cht_bsw_rt5645
 
 # 3. Sound card
 cat /proc/asound/cards
-# harus ada: chtrt5650
+# must contain: chtrt5650
 
 # 4. PipeWire
 pactl info
 pactl list short sinks
 ```
 
-`./diagnose.sh` merangkum semuanya.
+`./diagnose.sh` summarizes everything.
 
-## 8. Referensi
+## 8. References
 
 - Kernel documentation — Sound Open Firmware:
   <https://www.kernel.org/doc/html/latest/sound/soc/sof/index.html>
@@ -153,8 +157,8 @@ pactl list short sinks
   <https://github.com/thesofproject/sof>
 - ALSA UCM:
   <https://github.com/alsa-project/alsa-ucm-conf>
-- MrChromebox firmware (untuk konteks Chromebook conversion):
+- MrChromebox firmware (for Chromebook conversion context):
   <https://github.com/MrChromebox/firmware>
 
-Catatan: tautan bisa berubah. Yang penting adalah parameter kernel
-`snd-intel-dspcfg.dsp_driver=2` dan module `snd_soc_sst_cht_bsw_rt5645`.
+Note: links may change. The important parts are the kernel parameter
+`snd-intel-dspcfg.dsp_driver=2` and the module `snd_soc_sst_cht_bsw_rt5645`.
