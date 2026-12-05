@@ -1,4 +1,7 @@
 **English** | [Bahasa Indonesia](README.id.md)
+
+[English](README.md) | **Bahasa Indonesia**
+
 # CayberAudioFix
 
 <p align="center">
