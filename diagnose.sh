@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 #  CayberAudioFix — diagnose
-#  Menampilkan kondisi audio, driver, dan konfigurasi yang relevan.
+#  Shows audio, driver, and relevant configuration state.
 #
-#  Tidak perlu root. Beberapa bagian (journal/dmesg) mungkin kosong
-#  kalau user tidak punya izin baca log.
+#  No root required. Some sections (journal/dmesg) may be empty
+#  if the user lacks permission to read logs.
 #
 set -uo pipefail
 
@@ -37,45 +37,45 @@ head_ "Sound cards"
 if [ -r /proc/asound/cards ]; then
     sed 's/^/  /' /proc/asound/cards
 else
-    say "  (tidak bisa baca /proc/asound/cards)"
+    say "  (cannot read /proc/asound/cards)"
 fi
 
 head_ "Playback devices"
 if command -v aplay >/dev/null 2>&1; then
-    aplay -l 2>/dev/null | sed 's/^/  /' || say "  (aplay gagal)"
+    aplay -l 2>/dev/null | sed 's/^/  /' || say "  (aplay failed)"
 else
-    say "  aplay tidak terpasang"
+    say "  aplay is not installed"
 fi
 
-head_ "Driver & parameter"
+head_ "Driver & parameters"
 DSP="$(cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver 2>/dev/null || echo '?')"
 POWER="$(cat /sys/module/snd_hda_intel/parameters/power_save 2>/dev/null || echo '?')"
 printf '  %-18s: %s  %s\n' "dsp_driver" "$DSP" "(0=auto 1=HDA 2=SST 3=SOF 4=AVS)"
 printf '  %-18s: %s\n' "hda power_save" "$POWER"
 
-head_ "Module yang relevan"
+head_ "Relevant modules"
 LSMOD_OUT="$(lsmod 2>/dev/null || true)"
 if [ -n "$LSMOD_OUT" ]; then
-    grep -E 'snd_soc_sst_cht_bsw_rt5645|snd_sof|snd_intel_sst|snd_intel_dspcfg|snd_soc_rt5645|snd_hda_intel' <<< "$LSMOD_OUT" | sed 's/^/  /' || say "  (tidak ada)"
+    grep -E 'snd_soc_sst_cht_bsw_rt5645|snd_sof|snd_intel_sst|snd_intel_dspcfg|snd_soc_rt5645|snd_hda_intel' <<< "$LSMOD_OUT" | sed 's/^/  /' || say "  (none)"
 else
-    say "  lsmod tidak tersedia"
+    say "  lsmod is not available"
 fi
 
-head_ "Override di /etc/modprobe.d"
+head_ "Overrides in /etc/modprobe.d"
 if [ -d /etc/modprobe.d ]; then
-    grep -RnsE 'dsp_driver|snd-hda-intel.*patch|power_save' /etc/modprobe.d 2>/dev/null | sed 's/^/  /' || say "  (tidak ada override)"
+    grep -RnsE 'dsp_driver|snd-hda-intel.*patch|power_save' /etc/modprobe.d 2>/dev/null | sed 's/^/  /' || say "  (no overrides)"
 else
-    say "  /etc/modprobe.d tidak ada"
+    say "  /etc/modprobe.d does not exist"
 fi
 
 head_ "PipeWire / PulseAudio"
 if command -v pactl >/dev/null 2>&1; then
-    pactl info 2>/dev/null | grep -E 'Server Name|Default Sink|Default Source' | sed 's/^/  /' || say "  (pactl gagal)"
+    pactl info 2>/dev/null | grep -E 'Server Name|Default Sink|Default Source' | sed 's/^/  /' || say "  (pactl failed)"
     say ""
     say "  Sinks:"
     pactl list short sinks 2>/dev/null | sed 's/^/    /' || true
 else
-    say "  pactl tidak terpasang"
+    say "  pactl is not installed"
 fi
 
 if command -v wpctl >/dev/null 2>&1; then
@@ -83,16 +83,16 @@ if command -v wpctl >/dev/null 2>&1; then
     wpctl status 2>/dev/null | sed -n '/Audio/,/Video/p' | head -40 | sed 's/^/  /' || true
 fi
 
-head_ "Log audio terakhir"
+head_ "Recent audio logs"
 if command -v journalctl >/dev/null 2>&1; then
     journalctl -k -b --no-pager 2>/dev/null \
         | grep -iE 'sof|sst|rt5645|rt5650|hw_ptr|firmware' \
-        | tail -20 | sed 's/^/  /' || say "  (tidak ada log yang cocok)"
+        | tail -20 | sed 's/^/  /' || say "  (no matching logs)"
 else
-    dmesg 2>/dev/null | grep -iE 'sof|sst|rt5645|hw_ptr' | tail -20 | sed 's/^/  /' || say "  (tidak ada log)"
+    dmesg 2>/dev/null | grep -iE 'sof|sst|rt5645|hw_ptr' | tail -20 | sed 's/^/  /' || say "  (no logs)"
 fi
 
-head_ "Kesimpulan"
+head_ "Conclusion"
 LEGACY=0
 SOF=0
 grep -q '^snd_soc_sst_cht_bsw_rt5645' <<< "$LSMOD_OUT" && LEGACY=1
@@ -100,33 +100,33 @@ grep -q '^snd_sof_acpi_intel_byt' <<< "$LSMOD_OUT" && SOF=1
 
 CARD_INFO="$(cat /proc/asound/cards 2>/dev/null || true)"
 if grep -qiE 'chtrt5650|cht-bsw-rt5645' <<< "$CARD_INFO"; then
-    say "  ${C_G}✓${C_R} Sound card CHT/RT5645 terdeteksi."
+    say "  ${C_G}✓${C_R} CHT/RT5645 sound card detected."
 else
-    say "  ${C_RD}✗${C_R} Sound card CHT/RT5645 tidak terdeteksi."
+    say "  ${C_RD}✗${C_R} CHT/RT5645 sound card not detected."
 fi
 
 case "$DSP" in
     2)
         if [ "$LEGACY" -eq 1 ]; then
-            say "  ${C_G}✓${C_R} dsp_driver=2 (SST legacy) dan driver legacy aktif."
-            say "     Ini kondisi yang diinginkan CayberAudioFix."
+            say "  ${C_G}✓${C_R} dsp_driver=2 (SST legacy) and the legacy driver is active."
+            say "     This is the state CayberAudioFix aims for."
         else
-            say "  ${C_Y}!${C_R} dsp_driver=2, tapi driver legacy belum terlihat di lsmod."
-            say "     Coba reboot, lalu jalankan diagnose lagi."
+            say "  ${C_Y}!${C_R} dsp_driver=2, but the legacy driver is not visible in lsmod."
+            say "     Try rebooting, then run diagnose again."
         fi
         ;;
     3)
-        say "  ${C_Y}!${C_R} dsp_driver=3 (SOF) sedang dipakai."
-        say "     Kalau audio hang, jalankan: sudo ./install.sh"
+        say "  ${C_Y}!${C_R} dsp_driver=3 (SOF) is in use."
+        say "     If audio hangs, run: sudo ./install.sh"
         ;;
     0)
         if [ "$LEGACY" -eq 1 ]; then
-            say "  ${C_G}✓${C_R} dsp_driver=auto, dan kernel memilih SST legacy."
+            say "  ${C_G}✓${C_R} dsp_driver=auto, and the kernel picked SST legacy."
         elif [ "$SOF" -eq 1 ]; then
-            say "  ${C_Y}!${C_R} dsp_driver=auto, dan kernel memilih SOF."
-            say "     Kalau audio hang, jalankan: sudo ./install.sh"
+            say "  ${C_Y}!${C_R} dsp_driver=auto, and the kernel picked SOF."
+            say "     If audio hangs, run: sudo ./install.sh"
         else
-            say "  ${C_Y}!${C_R} dsp_driver=auto, driver belum jelas."
+            say "  ${C_Y}!${C_R} dsp_driver=auto, driver state is unclear."
         fi
         ;;
     *)

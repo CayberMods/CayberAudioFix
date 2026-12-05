@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 #
 #  CayberAudioFix — installer
-#  Fix audio hang untuk Intel Cherry Trail + Realtek RT5645/RT5650.
+#  Fixes audio hang on Intel Cherry Trail + Realtek RT5645/RT5650.
 #
-#  Pemakaian:
-#     sudo ./install.sh              # fix utama (SST legacy)
+#  Usage:
+#     sudo ./install.sh              # core fix (SST legacy)
 #     sudo ./install.sh --all        # + power-save + HDMI jack retask
-#     sudo ./install.sh --dry-run    # lihat rencana, tidak menulis
+#     sudo ./install.sh --dry-run    # show plan, do not write
 #     sudo ./install.sh --help
-#
-#  Semua file diberi prefix "cayber-" agar tidak menimpa config lain.
 #
 set -euo pipefail
 
@@ -25,7 +23,6 @@ FORCE=0
 WITH_POWER_SAVE=0
 WITH_HDMI=0
 
-# ------------------------------------------------------------------ warna --
 if [ -t 1 ]; then
     C_R=$'\e[0m'; C_B=$'\e[1m'; C_P=$'\e[35m'; C_G=$'\e[32m'
     C_Y=$'\e[33m'; C_RD=$'\e[31m'; C_D=$'\e[2m'
@@ -48,29 +45,28 @@ ask() {
 
 usage() {
     cat <<EOF
-$APP $VERSION — fix audio Intel Cherry Trail + Realtek RT5645/RT5650
+$APP $VERSION — audio fix for Intel Cherry Trail + Realtek RT5645/RT5650
 
-Pemakaian:
-  sudo ./install.sh [opsi]
+Usage:
+  sudo ./install.sh [options]
 
-Opsi:
-  -y, --yes              non-interaktif
-      --dry-run          tampilkan rencana, tidak menulis apa pun
+Options:
+  -y, --yes              non-interactive
+      --dry-run          show plan, write nothing
       --all              SST + power-save + HDMI jack retask
-      --with-power-save  tambah power-save HDA
-      --with-hdmi        tambah HDMI/DP jack retask
-      --force            paksa di hardware yang tidak terdeteksi
-      --destdir DIR      pasang ke root alternatif (untuk testing)
-  -h, --help             tampilkan bantuan ini
+      --with-power-save  add HDA power-save
+      --with-hdmi        add HDMI/DP jack retask
+      --force            force on undetected hardware
+      --destdir DIR      install into an alternate root (testing)
+  -h, --help             show this help
 
-Contoh:
+Examples:
   sudo ./install.sh --all
   sudo ./install.sh --dry-run
   ./install.sh --destdir /tmp/cayber-test --force --all --yes
 EOF
 }
 
-# ------------------------------------------------------------------ parse --
 while [ $# -gt 0 ]; do
     case "$1" in
         -y|--yes)          ASSUME_YES=1; shift ;;
@@ -80,10 +76,10 @@ while [ $# -gt 0 ]; do
         --with-hdmi)       WITH_HDMI=1; shift ;;
         --all)             WITH_POWER_SAVE=1; WITH_HDMI=1; shift ;;
         --destdir)
-            [ $# -ge 2 ] || die "--destdir butuh argumen"
+            [ $# -ge 2 ] || die "--destdir requires an argument"
             DESTDIR="$2"; shift 2 ;;
         -h|--help)         usage; exit 0 ;;
-        *)                 die "Opsi tidak dikenal: $1 (coba --help)" ;;
+        *)                 die "Unknown option: $1 (try --help)" ;;
     esac
 done
 
@@ -94,12 +90,11 @@ if [ -n "$DESTDIR" ]; then
     esac
 fi
 
-# --------------------------------------------------------------- naik root --
 if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
     if command -v sudo >/dev/null 2>&1; then
         exec sudo -- bash "$SRC/install.sh" "${ORIG_ARGS[@]}"
     else
-        die "Jalankan sebagai root: sudo $0"
+        die "Run as root: sudo $0"
     fi
 fi
 
@@ -109,7 +104,6 @@ BACKUP_ROOT="${DESTDIR}/var/backups/cayber-audio-fix"
 BACKUP_DIR="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)-$$"
 BACKUP_USED=0
 
-# --------------------------------------------------------------- deteksi --
 DMI_PRODUCT="$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)"
 DMI_BOARD="$(cat /sys/class/dmi/id/board_name 2>/dev/null || true)"
 CARDS="$(cat /proc/asound/cards 2>/dev/null || true)"
@@ -121,7 +115,6 @@ MATCH=0
 grep -qiE 'chtrt5650|cht-bsw-rt5645|rt5645|rt5650' <<< "$CARDS" && MATCH=1 || true
 grep -qE 'snd_soc_sst_cht_bsw_rt5645|snd_sof_acpi_intel_byt' <<< "$MODULES" && MATCH=1 || true
 
-# ------------------------------------------------------------------ plan --
 say ""
 say "${C_P}${C_B}$APP $VERSION${C_R}"
 say "${C_D}Intel Cherry Trail + Realtek RT5645/RT5650 audio rescue${C_R}"
@@ -129,54 +122,52 @@ say ""
 say "Hardware : ${DMI_PRODUCT:-?} / ${DMI_BOARD:-?}"
 say "Kernel   : $(uname -r)"
 if grep -qiE 'chtrt5650|cht-bsw-rt5645' <<< "$CARDS"; then
-    say "Soundcard: CHT/RT5645 terdeteksi"
+    say "Soundcard: CHT/RT5645 detected"
 else
-    say "Soundcard: CHT/RT5645 tidak terdeteksi"
+    say "Soundcard: CHT/RT5645 not detected"
 fi
 say ""
 
 if [ "$MATCH" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
-    warn "Hardware ini tidak cocok dengan target (Google Kefka / CHT + RT5645)."
-    warn "Kalau kamu yakin, jalankan ulang dengan --force."
+    warn "This hardware does not match the target (Google Kefka / CHT + RT5645)."
+    warn "If you are sure, re-run with --force."
     exit 1
 fi
-[ "$MATCH" -eq 0 ] && warn "Hardware tidak cocok, tapi --force dipakai. Lanjut dengan risiko sendiri."
+[ "$MATCH" -eq 0 ] && warn "Hardware does not match, but --force was used. Proceeding at your own risk."
 
-# ------------------------------------------------------------- konflik? ---
 CONFLICT_DSP="$(grep -RnsE '^[[:space:]]*options[[:space:]].*dsp_driver=' "$MODPROBE_DIR" 2>/dev/null | grep -v '/cayber-' || true)"
 if [ -n "$CONFLICT_DSP" ]; then
-    warn "Sudah ada pengaturan dsp_driver lain:"
+    warn "Another dsp_driver setting already exists:"
     printf '%s\n' "$CONFLICT_DSP" | sed 's/^/     /'
-    warn "File cayber-audio-sst-fix.conf akan tetap dipasang; pastikan tidak bentrok."
+    warn "cayber-audio-sst-fix.conf will still be installed; make sure they do not conflict."
 fi
 
 if [ "$WITH_HDMI" = 1 ]; then
     CONFLICT_HDMI="$(grep -RnsE '^[[:space:]]*options[[:space:]].*snd-hda-intel.*patch=' "$MODPROBE_DIR" 2>/dev/null | grep -v '/cayber-' || true)"
     if [ -n "$CONFLICT_HDMI" ]; then
-        warn "Sudah ada patch snd-hda-intel lain. HDMI retask dilewati agar tidak konflik."
+        warn "Another snd-hda-intel patch already exists. Skipping HDMI retask to avoid conflict."
         WITH_HDMI=0
     fi
 fi
 
-say "File yang akan dipasang:"
-say "  - ${MODPROBE_DIR}/cayber-audio-sst-fix.conf  (wajib)"
-[ "$WITH_POWER_SAVE" = 1 ] && say "  - ${MODPROBE_DIR}/cayber-audio-power-save.conf  (opsional)"
-[ "$WITH_HDMI" = 1 ] && say "  - ${MODPROBE_DIR}/cayber-hdmi-jack-retask.conf + ${FIRMWARE_DIR}/cayber-hdmi-jack-retask.fw  (opsional)"
+say "Files to be installed:"
+say "  - ${MODPROBE_DIR}/cayber-audio-sst-fix.conf  (required)"
+[ "$WITH_POWER_SAVE" = 1 ] && say "  - ${MODPROBE_DIR}/cayber-audio-power-save.conf  (optional)"
+[ "$WITH_HDMI" = 1 ] && say "  - ${MODPROBE_DIR}/cayber-hdmi-jack-retask.conf + ${FIRMWARE_DIR}/cayber-hdmi-jack-retask.fw  (optional)"
 say ""
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    say "${C_Y}Mode dry-run: tidak ada file yang diubah.${C_R}"
+    say "${C_Y}Dry-run mode: no files will be changed.${C_R}"
 else
-    ask "Lanjutkan?" || { say "Dibatalkan."; exit 0; }
+    ask "Continue?" || { say "Cancelled."; exit 0; }
 fi
 
-# ---------------------------------------------------------------- install --
 install_one() {
     local src="$1" dest="$2" mode="${3:-644}"
-    [ -f "$src" ] || die "File sumber tidak ada: $src"
+    [ -f "$src" ] || die "Source file does not exist: $src"
 
     if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
-        ok "sudah ada: $dest"
+        ok "already present: $dest"
         return 0
     fi
 
@@ -188,7 +179,7 @@ install_one() {
     fi
 
     if [ "$DRY_RUN" -eq 1 ]; then
-        say "  [dry-run] pasang $src -> $dest"
+        say "  [dry-run] install $src -> $dest"
         return 0
     fi
 
@@ -212,33 +203,31 @@ if [ "$WITH_HDMI" = 1 ]; then
                 "$FIRMWARE_DIR/cayber-hdmi-jack-retask.fw"
 fi
 
-# --------------------------------------------------------------- initramfs --
 if [ "$DRY_RUN" -eq 0 ] && [ -z "$DESTDIR" ]; then
     say ""
-    say "Memperbarui initramfs..."
+    say "Updating initramfs..."
     if command -v update-initramfs >/dev/null 2>&1; then
-        update-initramfs -u || warn "update-initramfs gagal (tidak wajib untuk modul audio)."
+        update-initramfs -u || warn "update-initramfs failed (not strictly required for audio modules)."
     elif command -v dracut >/dev/null 2>&1; then
-        dracut -f || warn "dracut gagal (tidak wajib untuk modul audio)."
+        dracut -f || warn "dracut failed (not strictly required for audio modules)."
     elif command -v mkinitcpio >/dev/null 2>&1; then
-        mkinitcpio -P || warn "mkinitcpio gagal (tidak wajib untuk modul audio)."
+        mkinitcpio -P || warn "mkinitcpio failed (not strictly required for audio modules)."
     else
-        warn "Tool initramfs tidak ditemukan; dilewati (tidak wajib untuk modul audio)."
+        warn "No initramfs tool found; skipping (not strictly required for audio modules)."
     fi
 fi
 
-# ----------------------------------------------------------------- ringkas --
 say ""
 if [ "$DRY_RUN" -eq 1 ]; then
-    say "${C_G}${C_B}Dry-run selesai.${C_R} Tidak ada perubahan pada sistem."
+    say "${C_G}${C_B}Dry-run complete.${C_R} No changes were made to the system."
 else
-    say "${C_G}${C_B}Selesai.${C_R} Reboot untuk mengaktifkan driver SST legacy:"
+    say "${C_G}${C_B}Done.${C_R} Reboot to enable the SST legacy driver:"
     say ""
     say "  sudo reboot"
     say ""
-    say "Setelah reboot, cek dengan:"
+    say "After reboot, verify with:"
     say "  ./diagnose.sh"
-    say "  cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver   # harus 2"
+    say "  cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver   # should be 2"
 fi
 [ "$BACKUP_USED" -eq 1 ] && say "" && say "Backup: $BACKUP_DIR"
 say ""

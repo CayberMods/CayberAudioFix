@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 #  CayberAudioFix — uninstaller
-#  Hapus konfigurasi yang dipasang oleh install.sh.
+#  Removes configuration installed by install.sh.
 #
-#  Pemakaian:
+#  Usage:
 #     sudo ./uninstall.sh
 #     sudo ./uninstall.sh --purge
 #
@@ -42,15 +42,15 @@ usage() {
     cat <<EOF
 $APP — uninstaller
 
-Pemakaian:
-  sudo ./uninstall.sh [opsi]
+Usage:
+  sudo ./uninstall.sh [options]
 
-Opsi:
-  -y, --yes       non-interaktif
-      --dry-run   tampilkan rencana, tidak menghapus apa pun
-      --purge     hapus juga folder backup /var/backups/cayber-audio-fix
-      --destdir DIR  operasi pada root alternatif (testing)
-  -h, --help      bantuan
+Options:
+  -y, --yes       non-interactive
+      --dry-run   show plan, do not remove anything
+      --purge     also remove the backup folder /var/backups/cayber-audio-fix
+      --destdir DIR  operate on an alternate root (testing)
+  -h, --help      show this help
 EOF
 }
 
@@ -60,10 +60,10 @@ while [ $# -gt 0 ]; do
         --dry-run)  DRY_RUN=1; shift ;;
         --purge)    PURGE=1; shift ;;
         --destdir)
-            [ $# -ge 2 ] || die "--destdir butuh argumen"
+            [ $# -ge 2 ] || die "--destdir requires an argument"
             DESTDIR="$2"; shift 2 ;;
         -h|--help)  usage; exit 0 ;;
-        *)          die "Opsi tidak dikenal: $1 (coba --help)" ;;
+        *)          die "Unknown option: $1 (try --help)" ;;
     esac
 done
 
@@ -78,7 +78,7 @@ if [ -z "$DESTDIR" ] && [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
     if command -v sudo >/dev/null 2>&1; then
         exec sudo -- bash "$SRC/uninstall.sh" "${ORIG_ARGS[@]}"
     else
-        die "Jalankan sebagai root: sudo $0"
+        die "Run as root: sudo $0"
     fi
 fi
 
@@ -98,7 +98,7 @@ say "${C_P}${C_B}$APP — uninstall${C_R}"
 say ""
 
 if [ "$DRY_RUN" -eq 0 ]; then
-    ask "Hapus konfigurasi CayberAudioFix?" || { say "Dibatalkan."; exit 0; }
+    ask "Remove CayberAudioFix configuration?" || { say "Cancelled."; exit 0; }
 fi
 
 found=0
@@ -106,50 +106,50 @@ for f in "${FILES[@]}"; do
     if [ -f "$f" ]; then
         found=1
         if [ "$DRY_RUN" -eq 1 ]; then
-            say "  [dry-run] hapus $f"
+            say "  [dry-run] would remove $f"
         else
             rm -f "$f"
-            ok "hapus $f"
+            ok "removed $f"
         fi
     fi
 done
 
 if [ "$found" -eq 0 ]; then
-    say "Tidak ada file CayberAudioFix yang terpasang."
+    say "No CayberAudioFix files are installed."
 fi
 
 if [ "$PURGE" -eq 1 ]; then
     if [ -d "$BACKUP_ROOT" ]; then
         if [ "$DRY_RUN" -eq 1 ]; then
-            say "  [dry-run] hapus $BACKUP_ROOT"
+            say "  [dry-run] would remove $BACKUP_ROOT"
         else
             rm -rf "$BACKUP_ROOT"
-            ok "hapus $BACKUP_ROOT"
+            ok "removed $BACKUP_ROOT"
         fi
     else
-        say "Folder backup tidak ada: $BACKUP_ROOT"
+        say "Backup folder does not exist: $BACKUP_ROOT"
     fi
 fi
 
 if [ "$found" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ -z "$DESTDIR" ]; then
     say ""
-    say "Memperbarui initramfs..."
+    say "Updating initramfs..."
     if command -v update-initramfs >/dev/null 2>&1; then
-        update-initramfs -u || warn "update-initramfs gagal (tidak wajib untuk modul audio)."
+        update-initramfs -u || warn "update-initramfs failed (not strictly required for audio modules)."
     elif command -v dracut >/dev/null 2>&1; then
-        dracut -f || warn "dracut gagal."
+        dracut -f || warn "dracut failed."
     elif command -v mkinitcpio >/dev/null 2>&1; then
-        mkinitcpio -P || warn "mkinitcpio gagal."
+        mkinitcpio -P || warn "mkinitcpio failed."
     else
-        warn "Tool initramfs tidak ditemukan; dilewati."
+        warn "No initramfs tool found; skipping."
     fi
 fi
 
 say ""
 if [ "$DRY_RUN" -eq 1 ]; then
-    say "${C_G}${C_B}Dry-run selesai.${C_R} Tidak ada perubahan pada sistem."
+    say "${C_G}${C_B}Dry-run complete.${C_R} No changes were made to the system."
 else
-    say "${C_G}${C_B}Selesai.${C_R} Reboot untuk kembali ke driver default (SOF/auto):"
+    say "${C_G}${C_B}Done.${C_R} Reboot to return to the default driver (SOF/auto):"
     say "  sudo reboot"
 fi
 say ""
